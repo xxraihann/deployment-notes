@@ -1,0 +1,21 @@
+Penjelasan Singkat Keamanan Aplikasi Notes
+
+Aplikasi ini adalah aplikasi catatan dengan backend NestJS, frontend React, dan database PostgreSQL. Setiap user hanya bisa melihat dan mengubah catatannya sendiri.
+
+1. Bagian yang menangani JWT Auth
+
+Saat registrasi, file auth.service.ts menerima email dan password, lalu password di-hash dengan bcrypt sebelum disimpan ke tabel users, jadi yang tersimpan adalah hash, bukan password asli. Saat login, fungsi login di file yang sama membandingkan password yang diketik dengan hash di database memakai bcrypt.compare. Jika cocok, server menerbitkan JWT (accessToken) yang berisi id user dan masa berlaku 1 jam. Frontend menyimpan token itu dan melampirkannya pada header Authorization: Bearer <token> di setiap request ke endpoint privat (file api.js).
+
+Untuk melindungi endpoint privat, saya memakai JwtAuthGuard (jwt-auth.guard.ts) yang dipasang di NotesController. Guard ini memakai JwtStrategy (jwt.strategy.ts) untuk membaca token dari header Bearer dan memeriksa tanda tangan serta masa berlakunya. Jika token tidak ada, salah, atau kedaluwarsa, request otomatis ditolak dengan status 401. Jika valid, id user dari token dipakai agar query hanya mengambil catatan milik user tersebut.
+
+2. Bagian yang menangani keamanan dasar
+
+Helmet dipasang di main.ts sehingga setiap response membawa security header seperti X-Content-Type-Options dan Strict-Transport-Security. Rate limiting memakai @nestjs/throttler: endpoint login dibatasi 5 percobaan per 60 detik per alamat IP lewat dekorator @Throttle di auth.controller.ts, dan percobaan berikutnya dijawab 429 Too Many Requests, sehingga serangan tebak password (brute force) diperlambat.
+
+3. Mitigasi ancaman
+
+SQL Injection: semua akses database memakai TypeORM yang mengirim nilai sebagai parameter (parameterized query), bukan menyambung string SQL, sehingga input seperti ' OR 1=1 -- hanya dianggap data biasa. Selain itu ValidationPipe di main.ts memvalidasi dan membersihkan input sesuai DTO.
+
+XSS: frontend React otomatis meng-escape teks yang ditampilkan, dan saya tidak memakai dangerouslySetInnerHTML, sehingga skrip yang diketik di judul atau isi catatan tampil sebagai teks biasa dan tidak dijalankan.
+
+CSRF: token dikirim lewat header Authorization secara manual, bukan cookie yang dikirim otomatis oleh browser, sehingga situs lain tidak bisa membuat browser mengirim request terotentikasi atas nama user.
